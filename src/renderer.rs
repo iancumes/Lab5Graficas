@@ -149,3 +149,61 @@ pub fn create_model_matrix(translation: Vec3, scale: f32, rotation: Vec3) -> Mat
     
     matrix
 }
+
+pub fn render_with_alpha(
+    framebuffer: &mut Framebuffer,
+    vertices: &[Vertex],
+    faces: &[[usize; 3]],
+    uniforms: &Uniforms,
+    shader_fn: fn(&Fragment, f32) -> (Color, f32),
+    time: f32,
+) {
+    for face in faces {
+        let v0 = &vertices[face[0]];
+        let v1 = &vertices[face[1]];
+        let v2 = &vertices[face[2]];
+        
+        let (pos0, world0) = vertex_shader(v0, uniforms);
+        let (pos1, world1) = vertex_shader(v1, uniforms);
+        let (pos2, world2) = vertex_shader(v2, uniforms);
+        
+        if pos0.w <= 0.0 || pos1.w <= 0.0 || pos2.w <= 0.0 {
+            continue;
+        }
+        
+        let ndc0 = vec3(pos0.x / pos0.w, pos0.y / pos0.w, pos0.z / pos0.w);
+        let ndc1 = vec3(pos1.x / pos1.w, pos1.y / pos1.w, pos1.z / pos1.w);
+        let ndc2 = vec3(pos2.x / pos2.w, pos2.y / pos2.w, pos2.z / pos2.w);
+        
+        let f0 = Fragment {
+            position: ndc0,
+            normal: v0.normal,
+            depth: pos0.w,
+            world_position: world0,
+        };
+        let f1 = Fragment {
+            position: ndc1,
+            normal: v1.normal,
+            depth: pos1.w,
+            world_position: world1,
+        };
+        let f2 = Fragment {
+            position: ndc2,
+            normal: v2.normal,
+            depth: pos2.w,
+            world_position: world2,
+        };
+        
+        let fragments = rasterize_triangle(&f0, &f1, &f2, &world0, &world1, &world2);
+        
+        for fragment in fragments {
+            let x = fragment.position.x as usize;
+            let y = fragment.position.y as usize;
+            
+            if x < framebuffer.width && y < framebuffer.height {
+                let (color, alpha) = shader_fn(&fragment, time);
+                framebuffer.set_pixel_with_alpha(x, y, color.to_u32(), alpha, fragment.depth);
+            }
+        }
+    }
+}

@@ -12,7 +12,7 @@ use std::f32::consts::PI;
 
 use framebuffer::Framebuffer;
 use obj_loader::load_obj;
-use renderer::{render, create_viewport_matrix, create_model_matrix, Uniforms};
+use renderer::{render, render_with_alpha, create_viewport_matrix, create_model_matrix, Uniforms};
 use shaders::*;
 use vertex::Fragment;
 use color::Color;
@@ -38,8 +38,10 @@ fn main() {
 
     let mut framebuffer = Framebuffer::new(WIDTH, HEIGHT);
     
-    // Cargar modelo de esfera
+    // Cargar modelos
     let (vertices, faces) = load_obj("sphere.obj");
+    let (ring_vertices, ring_faces) = load_obj("ring.obj");
+    let (moon_vertices, moon_faces) = load_obj("moon.obj");
     
     // Configurar matrices de proyección y vista
     let projection_matrix = perspective(
@@ -60,6 +62,9 @@ fn main() {
     let mut current_shader = 0;
     let shader_names = ["Sol (Estrella)", "Planeta Rocoso (Tierra)", "Gigante Gaseoso (Júpiter)", "Venus", "Neptuno"];
     
+    let mut show_rings = false;
+    let mut show_moon = false;
+    
     let mut time = 0.0;
     
     println!("=== CONTROLES ===");
@@ -69,6 +74,10 @@ fn main() {
     println!("3: Gigante Gaseoso (Júpiter)");
     println!("4: Venus");
     println!("5: Neptuno");
+    println!("");
+    println!("EXTRAS (20 pts cada uno):");
+    println!("R: Mostrar/Ocultar Anillos (para Júpiter)");
+    println!("M: Mostrar/Ocultar Luna (para Tierra)");
     println!("ESC: Salir");
     
     while window.is_open() && !window.is_key_down(Key::Escape) {
@@ -92,6 +101,14 @@ fn main() {
         if window.is_key_pressed(Key::Key5, minifb::KeyRepeat::No) {
             current_shader = 4;
             println!("Shader actual: {}", shader_names[current_shader]);
+        }
+        if window.is_key_pressed(Key::R, minifb::KeyRepeat::No) {
+            show_rings = !show_rings;
+            println!("Anillos: {}", if show_rings { "Activados" } else { "Desactivados" });
+        }
+        if window.is_key_pressed(Key::M, minifb::KeyRepeat::No) {
+            show_moon = !show_moon;
+            println!("Luna: {}", if show_moon { "Activada" } else { "Desactivada" });
         }
         
         time += 0.016;
@@ -121,6 +138,47 @@ fn main() {
         };
         
         render(&mut framebuffer, &vertices, &faces, &uniforms, shader_fn, time);
+        
+        // Renderizar anillos para Júpiter (Gigante Gaseoso)
+        if current_shader == 2 && show_rings {
+            let ring_model_matrix = create_model_matrix(
+                vec3(0.0, 0.0, 0.0),
+                1.5,
+                vec3(0.3, time * 0.5, 0.0), // Inclinación de 0.3 radianes
+            );
+            
+            let ring_uniforms = Uniforms {
+                model_matrix: ring_model_matrix,
+                view_matrix,
+                projection_matrix,
+                viewport_matrix,
+            };
+            
+            render_with_alpha(&mut framebuffer, &ring_vertices, &ring_faces, &ring_uniforms, ring_shader, time);
+        }
+        
+        // Renderizar luna para Tierra (Planeta Rocoso)
+        if current_shader == 1 && show_moon {
+            let moon_orbit_angle = time * 0.3; // Órbita más lenta para verla mejor
+            let moon_distance = 2.2; // Más cerca del planeta
+            let moon_x = moon_orbit_angle.cos() * moon_distance;
+            let moon_z = moon_orbit_angle.sin() * moon_distance;
+            
+            let moon_model_matrix = create_model_matrix(
+                vec3(moon_x, 0.3, moon_z), // Elevada 0.3 para mejor visibilidad
+                0.5, // Más grande para verla mejor
+                vec3(0.0, time * 0.2, 0.0),
+            );
+            
+            let moon_uniforms = Uniforms {
+                model_matrix: moon_model_matrix,
+                view_matrix,
+                projection_matrix,
+                viewport_matrix,
+            };
+            
+            render(&mut framebuffer, &moon_vertices, &moon_faces, &moon_uniforms, moon_shader, time);
+        }
         
         window
             .update_with_buffer(&framebuffer.buffer, WIDTH, HEIGHT)

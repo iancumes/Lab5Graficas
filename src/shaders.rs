@@ -286,3 +286,107 @@ pub fn neptune_shader(fragment: &Fragment, time: f32) -> Color {
 
     Color::from_float(r, g, b)
 }
+
+// ===== SHADER 6: ANILLOS PLANETARIOS =====
+// Anillos para gigantes gaseosos con bandas y transparencia
+pub fn ring_shader(fragment: &Fragment, time: f32) -> (Color, f32) {
+    let pos = &fragment.world_position;
+    
+    // Calcular distancia desde el centro (radio)
+    let radius = (pos.x * pos.x + pos.z * pos.z).sqrt();
+    
+    // Normalizar radio entre 0 y 1 (asumiendo anillos entre 1.5 y 2.5)
+    let normalized_radius = ((radius - 1.5) / 1.0).clamp(0.0, 1.0);
+    
+    // Capa 1: Bandas principales en los anillos
+    let band_count = 15.0;
+    let band_pattern = ((normalized_radius * band_count).sin() * 0.5 + 0.5);
+    
+    // Capa 2: Variación de densidad (transparencia)
+    let density = fbm(pos.x * 10.0, pos.y * 2.0, pos.z * 10.0, 4);
+    let alpha_base = if band_pattern > 0.4 { 0.7 } else { 0.3 };
+    let alpha = (alpha_base * density).clamp(0.0, 0.85);
+    
+    // Capa 3: Gaps (huecos en los anillos como Cassini Division)
+    let gap1 = if normalized_radius > 0.35 && normalized_radius < 0.42 { 
+        0.0  // Hueco principal
+    } else if normalized_radius > 0.68 && normalized_radius < 0.73 {
+        0.1  // Hueco secundario
+    } else {
+        1.0
+    };
+    
+    // Capa 4: Partículas individuales (ruido de alta frecuencia)
+    let particles = turbulence(pos.x * 30.0, pos.y * 5.0, pos.z * 30.0 + time * 0.5, 3);
+    let particle_brightness = particles * 0.3;
+    
+    // Capa 5: Variación de color (más rojizo hacia dentro, más blanco hacia fuera)
+    let color_factor = normalized_radius;
+    let base_color = if color_factor < 0.5 {
+        // Interior: Tonos más rojizos/naranjas
+        (0.7 + particle_brightness, 0.5 + particle_brightness, 0.3 + particle_brightness)
+    } else {
+        // Exterior: Tonos más blancos/grises
+        (0.8 + particle_brightness, 0.75 + particle_brightness, 0.65 + particle_brightness)
+    };
+    
+    // Capa 6: Iluminación
+    let light = fragment.normal.z.abs().max(0.4);
+    
+    let final_alpha = alpha * gap1;
+    
+    let r = (base_color.0 * light * (0.7 + band_pattern * 0.3)).min(1.0);
+    let g = (base_color.1 * light * (0.7 + band_pattern * 0.3)).min(1.0);
+    let b = (base_color.2 * light * (0.7 + band_pattern * 0.3)).min(1.0);
+    
+    (Color::from_float(r, g, b), final_alpha)
+}
+
+// ===== SHADER 7: LUNA =====
+// Luna rocosa con cráteres
+pub fn moon_shader(fragment: &Fragment, _time: f32) -> Color {
+    let pos = &fragment.world_position;
+    
+    // Capa 1: Base gris lunar
+    let base_gray = 0.6;
+    
+    // Capa 2: CRÁTERES - múltiples escalas
+    let crater_large = noise3d(pos.x * 8.0, pos.y * 8.0, pos.z * 8.0);
+    let crater_medium = noise3d(pos.x * 20.0, pos.y * 20.0, pos.z * 20.0);
+    let crater_small = noise3d(pos.x * 50.0, pos.y * 50.0, pos.z * 50.0);
+    
+    // Crear cráteres como depresiones oscuras
+    let crater_effect = if crater_large > 0.7 {
+        -0.3  // Cráter grande
+    } else if crater_medium > 0.75 {
+        -0.15  // Cráter mediano
+    } else if crater_small > 0.8 {
+        -0.08  // Cráter pequeño
+    } else {
+        0.0
+    };
+    
+    // Capa 3: Mares lunares (áreas oscuras)
+    let maria = fbm(pos.x * 3.0, pos.y * 3.0, pos.z * 3.0, 4);
+    let maria_dark = if maria > 0.6 { -0.2 } else { 0.0 };
+    
+    // Capa 4: Textura rocosa general
+    let rocky_texture = turbulence(pos.x * 15.0, pos.y * 15.0, pos.z * 15.0, 4) * 0.15;
+    
+    // Capa 5: Highlands (áreas brillantes)
+    let highlands = fbm(pos.x * 5.0, pos.y * 5.0, pos.z * 5.0, 3);
+    let highland_bright = if highlands < 0.4 { 0.15 } else { 0.0 };
+    
+    // Capa 6: Iluminación (la luna no tiene atmósfera, luz dura)
+    let light_dir = vec3(0.5, 0.5, 1.0).normalize();
+    let light = fragment.normal.dot(&light_dir).max(0.0);
+    let hard_light = if light > 0.1 { light } else { 0.0 };  // Sin luz difusa
+    
+    let final_gray = base_gray + crater_effect + maria_dark + rocky_texture + highland_bright;
+    
+    let r = (final_gray * hard_light).clamp(0.0, 1.0);
+    let g = (final_gray * hard_light * 0.98).clamp(0.0, 1.0);  // Ligeramente menos verde
+    let b = (final_gray * hard_light * 0.95).clamp(0.0, 1.0);  // Ligeramente menos azul
+    
+    Color::from_float(r, g, b)
+}
